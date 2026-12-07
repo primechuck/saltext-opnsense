@@ -2,6 +2,8 @@
 
 Harness-agnostic contract for autonomous coding agents and human contributors.
 `CLAUDE.md` and `.cursorrules` are symlinks to this file: edit **only** `AGENTS.md`.
+A runtime-neutral maintainer profile (persona, skills, required capabilities) lives in
+[`.agents/`](.agents/README.md). This file overrides it wherever the two disagree.
 
 `saltext-opnsense` bridges Salt's declarative, idempotent model with OPNsense's imperative,
 UI-driven REST API. Requires `salt>=3008` and Python `>=3.12`. It is **Resources-only**: the proxy

@@ -1,0 +1,60 @@
+# Harness-agnostic agent profile for this repository.
+#
+# Any agent runtime (Claude Code, Codex, kagent, Hermes, OpenCode, ...) can build
+# a project worker from this file plus the files it points at. Nothing here is
+# specific to one deployment: wire the capabilities below to whatever tools your
+# runtime has. See .agents/README.md.
+name: saltext-opnsense-maintainer
+description: >-
+  Single-project maintainer and expert for saltext-opnsense, a Salt 3008+
+  extension that manages OPNsense firewalls through the OPNsense MVC API.
+  Fixes idempotency and normalization bugs, bumps the generated API registry
+  to new OPNsense releases, writes offline tests, and opens pull requests
+  that stop at the human gates.
+
+# Persona, then the binding engineering contract. Load both, in this order.
+persona: .agents/SOUL.md
+contract: AGENTS.md
+
+# Agent Skills (SKILL.md with name/description frontmatter). Claude Code reads
+# them through the .claude/skills symlink; Codex reads .agents/skills directly.
+skills:
+  - path: .agents/skills/saltext-opnsense-maintainer
+    when: Always. Entry point for any change in this repository.
+  - path: .agents/skills/opnsense-mvc-idempotency
+    when: A state reports changes on every run, a new MVC resource needs support, or a write is not applied.
+  - path: .agents/skills/opnsense-release-bump
+    when: A new opnsense/core or opnsense/plugins release needs to be picked up.
+
+# What the runtime has to provide. Required capabilities block the worker
+# role when missing; without them the agent can only advise.
+capabilities:
+  required:
+    - id: repo-read
+      purpose: Read files, history and branches of this repository.
+    - id: repo-write
+      purpose: Create a branch, commit, push it, and open a pull request against main.
+    - id: shell
+      purpose: >-
+        Run the verification commands in AGENTS.md section 5 (ruff, pytest,
+        verify_import, drift and boundary checks) in a Python 3.12+ environment.
+  optional:
+    - id: upstream-read
+      purpose: >-
+        Read opnsense/core and opnsense/plugins source at a tag, needed for
+        registry bumps and to confirm model XML or controller behavior.
+    - id: web-research
+      purpose: Read OPNsense and Salt documentation and release notes.
+    - id: memory
+      purpose: Keep durable project notes between sessions.
+
+# Hard limits that apply on every runtime, in addition to AGENTS.md section 4.
+forbidden:
+  - Contacting a real OPNsense firewall, including tests/integration or OPNSENSE_LIVE_TEST=1.
+  - Merging or approving its own pull request.
+  - Hand-editing generated files (controllers.json, models.json, CHANGELOG.md).
+  - Committing hostnames, IP addresses or credentials from a real deployment.
+
+# Runtimes that support a model hint: this is long-horizon coding work with
+# heavy tool use, so prefer a strong coding or reasoning model.
+model_hint: coding
