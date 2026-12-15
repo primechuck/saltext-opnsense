@@ -1,0 +1,101 @@
+name: OPNsense API Tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      opnsense_version:
+        description: "OPNsense version to test"
+        required: true
+        default: "26.7"
+        type: choice
+        options: ["26.7", "26.1", "all"]
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+concurrency:
+  group: opnsense-api-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api-test:
+    # Run on manual dispatch, or only on PRs tagged with "run-live-tests"
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.pull_request.labels.*.name, 'run-live-tests')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        opnsense_version: >-
+          ${{ fromJSON(
+            (github.event_name == 'workflow_dispatch' && inputs.opnsense_version != 'all')
+            && format('["{0}"]', inputs.opnsense_version)
+            || '["26.1", "26.7"]'
+          ) }}
+
+    env:
+      API_PORT: "8443"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install QEMU and enable KVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            qemu-system-x86 bzip2 curl unzip python3-bcrypt
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+
+      - name: Generate ephemeral API credentials
+        run: |
+          API_KEY="$(openssl rand -hex 16)"
+          API_SECRET="$(openssl rand -hex 24)"
+          API_SECRET_HASH="$(
+            python3 - "$API_SECRET" <<'PY'
+          import bcrypt
+          import sys
+
+          hashed = bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt()).decode()
+          print(hashed.replace("$2b$", "$2y$", 1))
+          PY
+          )"
+          echo "::add-mask::${API_KEY}"
+          echo "::add-mask::${API_SECRET}"
+          {
+            echo "API_KEY=${API_KEY}"
+            echo "API_SECRET=${API_SECRET}"
+            echo "API_SECRET_HASH=${API_SECRET_HASH}"
+          } >> "$GITHUB_ENV"
+
+      - name: Cache OPNsense base image and UFS2Tool
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ./opnsense-ci-${{ matrix.opnsense_version }}/opnsense-${{ matrix.opnsense_version }}-base.img
+            ./opnsense-ci-${{ matrix.opnsense_version }}/tools
+          key: opnsense-${{ runner.os }}-${{ matrix.opnsense_version }}-ufs2tool-v4.1
+
+      - name: Boot seeded OPNsense ${{ matrix.opnsense_version }}
+        run: |
+          chmod +x ./scripts/ci/build-opnsense-ci.sh
+          ./scripts/ci/build-opnsense-ci.sh "${{ matrix.opnsense_version }}"
+
+      - name: Run API test suite
+        run: |
+          # Replace with your test command pointing at https://127.0.0.1:${API_PORT}
+          curl -4skS --fail-with-body -u "${API_KEY}:${API_SECRET}" \
+            "https://127.0.0.1:${API_PORT}/api/core/firmware/status"
+
+      - name: Upload console log on failure
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: opnsense-${{ matrix.opnsense_version }}-console-log
+          path: ./opnsense-ci-${{ matrix.opnsense_version }}/console.log

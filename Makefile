@@ -45,6 +45,34 @@ docs:
 gen-all:
 	python3 tools/generate_all.py --core-ref $(CORE_REF) --plugins-ref $(PLUGINS_REF)
 
+OPNSENSE_VERSION ?= 26.7
+API_PORT         ?= 8443
+WORKDIR          ?= ./opnsense-ci-$(OPNSENSE_VERSION)
+SEEDED_IMG        = opnsense-$(OPNSENSE_VERSION)-seeded.img
+
+.PHONY: opnsense-up opnsense-down opnsense-logs opnsense-clean test-live
+
+# Create a persistent VM for local testing.
+opnsense-up:
+	API_PORT=$(API_PORT) WORKDIR=$(WORKDIR) \
+		./scripts/ci/build-opnsense-ci.sh $(OPNSENSE_VERSION)
+
+opnsense-down:
+	@pkill -f "qemu-system-x86_64.*$(SEEDED_IMG)" 2>/dev/null || true
+
+opnsense-logs:
+	tail -f $(WORKDIR)/console.log
+
+opnsense-clean: opnsense-down
+	rm -f $(WORKDIR)/$(SEEDED_IMG) $(WORKDIR)/console.log $(WORKDIR)/config.xml
+
+# Boot VM, run tests, and guarantee teardown even if tests fail
+test-live: opnsense-up
+	@status=0; \
+	pytest tests/live/ || status=$$?; \
+	$(MAKE) opnsense-down; \
+	exit $$status
+
 clean:
 	rm -rf /tmp/opnsense-spec __pycache__ src/__pycache__ .pytest_cache .nox build dist *.egg-info src/*.egg-info
 	rm -rf src/saltext/opnsense/__pycache__ src/saltext/opnsense/modules/__pycache__ src/saltext/opnsense/states/__pycache__ src/saltext/opnsense/utils/__pycache__
