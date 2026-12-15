@@ -8,7 +8,7 @@ on:
         required: true
         default: "26.7"
         type: choice
-        options: ["26.7", "26.1", "25.7", "all"]
+        options: ["26.7", "26.1", "all"]
   pull_request:
     types: [labeled, synchronize, reopened]
 
@@ -34,7 +34,7 @@ jobs:
           ${{ fromJSON(
             (github.event_name == 'workflow_dispatch' && inputs.opnsense_version != 'all')
             && format('["{0}"]', inputs.opnsense_version)
-            || '["25.7", "26.1", "26.7"]'
+            || '["26.1", "26.7"]'
           ) }}
 
     env:
@@ -90,7 +90,7 @@ jobs:
       - name: Run API test suite
         run: |
           # Replace with your test command pointing at https://127.0.0.1:${API_PORT}
-          curl -4skf -u "${API_KEY}:${API_SECRET}" \
+          curl -4skS --fail-with-body -u "${API_KEY}:${API_SECRET}" \
             "https://127.0.0.1:${API_PORT}/api/core/firmware/status"
 
       - name: Upload console log on failure

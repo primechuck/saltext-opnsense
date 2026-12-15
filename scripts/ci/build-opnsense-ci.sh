@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:?Usage: $0 <opnsense-version> (e.g. 25.7 or 26.7)}"
+VERSION="${1:?Usage: $0 <opnsense-version> (e.g. 26.1 or 26.7)}"
 API_PORT="${API_PORT:-8443}"
 WORKDIR="${WORKDIR:-./opnsense-ci-${VERSION}}"
 UFS2TOOL="${UFS2TOOL:-UFS2Tool}"
@@ -60,14 +60,27 @@ ensure_ufs2tool
 IMG_BASE="$WORKDIR/opnsense-${VERSION}-base.img"
 if [[ ! -f "$IMG_BASE" ]]; then
   BASE_URL="https://pkg.opnsense.org/releases/${VERSION}"
+  IMG_NAME=""
   for NAME in "OPNsense-${VERSION}-nano-amd64.img.bz2" "OPNsense-${VERSION}-OpenSSL-nano-amd64.img.bz2"; do
     if curl -fsI "${BASE_URL}/${NAME}" >/dev/null 2>&1; then
-      echo "Downloading ${NAME}..."
-      curl -fL "${BASE_URL}/${NAME}" | bunzip2 > "$IMG_BASE"
+      IMG_NAME="$NAME"
       break
     fi
   done
-  [[ -f "$IMG_BASE" ]] || { echo "Image not found for version ${VERSION}" >&2; exit 1; }
+  if [[ -z "$IMG_NAME" ]]; then
+    VERSION_RE="${VERSION//./\\.}"
+    IMG_NAME="$(
+      curl -fsSL "${BASE_URL}/" \
+        | grep -Eo "OPNsense-${VERSION_RE}(\.[0-9]+)*(-OpenSSL)?-nano-amd64\.img\.bz2" \
+        | sort -V | tail -n 1 || true
+    )"
+  fi
+  if [[ -z "$IMG_NAME" ]]; then
+    echo "Image not found for version ${VERSION} at ${BASE_URL}/" >&2
+    exit 1
+  fi
+  echo "Downloading ${IMG_NAME}..."
+  curl -fL "${BASE_URL}/${IMG_NAME}" | bunzip2 > "$IMG_BASE"
 fi
 
 # 2. Generate config.xml with API credentials
@@ -104,18 +117,21 @@ cat > "$WORKDIR/config.xml" <<EOF
       <nodnsrebindcheck>1</nodnsrebindcheck>
       <nohttpreferercheck>1</nohttpreferercheck>
     </webgui>
+    <group>
+      <name>admins</name>
+      <description>System Administrators</description>
+      <scope>system</scope>
+      <gid>1999</gid>
+      <member>0</member>
+      <priv>page-all</priv>
+    </group>
     <user>
       <name>root</name>
       <uid>0</uid>
       <scope>system</scope>
       <groupname>admins</groupname>
       <password>\$2y\$10\$o.aP/K.g1g1g1g1g1g1g1uOPNsenseDefaultHash</password>
-      <apikeys>
-        <item>
-          <key>${API_KEY}</key>
-          <secret>${API_SECRET_HASH}</secret>
-        </item>
-      </apikeys>
+      <apikeys>${API_KEY}|${API_SECRET_HASH}</apikeys>
     </user>
   </system>
   <interfaces>
@@ -168,10 +184,10 @@ qemu-system-x86_64 "${ACCEL_ARGS[@]}" -m 2048 -smp 2 -display none \
   -device virtio-net-pci,netdev=net0 \
   > "$WORKDIR/console.log" 2>&1 < /dev/null &
 
-# 6. Wait for live API readiness
+# 6. Wait for live API readiness (require HTTP 2xx so 401/403 JSON errors don't match)
 echo "Waiting for API on https://127.0.0.1:${API_PORT} (log: $WORKDIR/console.log)..."
 for _ in $(seq 1 90); do
-  if curl -4sk -u "${API_KEY}:${API_SECRET}" "https://127.0.0.1:${API_PORT}/api/core/firmware/status" | grep -q '"status"'; then
+  if curl -4skf -u "${API_KEY}:${API_SECRET}" "https://127.0.0.1:${API_PORT}/api/core/firmware/status" | grep -q '"status"'; then
     echo "OPNsense ${VERSION} ready at https://127.0.0.1:${API_PORT}"
     exit 0
   fi
