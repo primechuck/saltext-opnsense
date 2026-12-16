@@ -163,14 +163,22 @@ def grains():
             out["opnsense_bind_domain_count"] = bd.get("total", 0)
     except Exception:
         pass
+    ver = None
     try:
         info = client.call("core", "firmware", "status", data={}, method="POST")
         if isinstance(info, dict):
             ver = info.get("product_version") or info.get("product_version_string")
-            if ver:
-                out["opnsense_version"] = ver
     except Exception:
         pass
+    if not ver:
+        try:
+            info = client.call("core", "firmware", "info", method="GET")
+            if isinstance(info, dict):
+                ver = info.get("product_version") or info.get("product_version_string")
+        except Exception:
+            pass
+    if ver:
+        out["opnsense_version"] = ver
     return out
 
 

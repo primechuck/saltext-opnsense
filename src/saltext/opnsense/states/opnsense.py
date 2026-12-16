@@ -373,6 +373,7 @@ def _extract_payload(type_name: str, data: dict) -> dict:
             "ddns",
             "general",
             "alias",
+            "category",
             "host",
             "domain",
             "record",

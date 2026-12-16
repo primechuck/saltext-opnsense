@@ -72,17 +72,16 @@ def resource_module(monkeypatch):
     res_mod.pillar_resources_tree = pillar_resources_tree
     utils_mod.resources = res_mod
     salt_mod.utils = utils_mod
-    sys.modules["salt"] = salt_mod
-    sys.modules["salt.utils"] = utils_mod
-    sys.modules["salt.utils.resources"] = res_mod
+    monkeypatch.setitem(sys.modules, "salt", salt_mod)
+    monkeypatch.setitem(sys.modules, "salt.utils", utils_mod)
+    monkeypatch.setitem(sys.modules, "salt.utils.resources", res_mod)
 
     # Now import our resource module fresh
     import importlib
 
     # Clear any cached version
     mod_name = "saltext.opnsense.resources.opnsense"
-    if mod_name in sys.modules:
-        del sys.modules[mod_name]
+    monkeypatch.delitem(sys.modules, mod_name, raising=False)
 
     mod = importlib.import_module(mod_name)
     # Setup dunder globals expected by Salt loader
@@ -93,13 +92,7 @@ def resource_module(monkeypatch):
     yield mod
 
     # cleanup
-    del sys.modules[mod_name]
-    if "salt.utils.resources" in sys.modules:
-        del sys.modules["salt.utils.resources"]
-    if "salt.utils" in sys.modules:
-        del sys.modules["salt.utils"]
-    if "salt" in sys.modules:
-        del sys.modules["salt"]
+    sys.modules.pop(mod_name, None)
 
 
 def test_discover(resource_module):

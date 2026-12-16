@@ -352,6 +352,11 @@ class OPNsenseClient:
                     has = base_action in spec_mod.list_actions(module, controller)
                 except Exception:
                     has = True
+            if not has and base_action.lower() in self._INHERITED_LIFECYCLE_ACTIONS:
+                try:
+                    has = controller in spec_mod.list_controllers(module)
+                except Exception:
+                    has = False
             if not has:
                 raise FileNotFoundError(f"unknown {module}/{controller}/{action} – run make bump")
         result = self.request(
@@ -465,6 +470,13 @@ class OPNsenseClient:
             data={},
             method="POST",
         )
+
+    # Lifecycle actions inherited from OPNsense PHP base controllers
+    # (ApiMutableServiceControllerBase, FilterBaseController) that may not be
+    # declared directly on the leaf *Controller.php parsed into controllers.json.
+    _INHERITED_LIFECYCLE_ACTIONS: Final = frozenset(
+        {"reconfigure", "apply", "restart", "start", "stop", "status"}
+    )
 
     def reconfigure(
         self, module: str, controller: str, action: str = "reconfigure", data: dict | None = None

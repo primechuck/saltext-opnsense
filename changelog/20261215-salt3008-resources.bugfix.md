@@ -1,0 +1,4 @@
+- Add per-resource ``state`` and ``opnsense_dns`` execution modules under ``resources/opnsense/modules/`` so ``salt -C 'T@opnsense' state.apply`` and ``opnsense_dns.*`` work under Salt 3008's deny-by-default resource loader.
+- Rebind internal helper functions in ``resources/opnsense/states/opnsense.py`` and ``resources/opnsense/modules/opnsense_dns.py`` so ``__salt__`` and ``__opts__`` resolve in ``_search_fn``, ``_verify_reconfigure``, and DNS helpers.
+- Allow inherited OPNsense base-controller lifecycle actions (``reconfigure``, ``apply``, ``restart``, ``start``, ``stop``, ``status``) on known controllers in ``OPNsenseClient.call``, fixing ``unbound/service/reconfigure`` and ``firewall/filter/apply``.
+- Fall back to ``GET core/firmware/info`` in ``resources/opnsense`` ``grains()`` and ``doctor()`` when ``core/firmware/status`` reports an offline mirror error.
