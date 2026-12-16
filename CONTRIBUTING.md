@@ -28,7 +28,7 @@ make verify
 # unit (no live OPNsense, mocked)
 PYTHONPATH=src pytest tests/unit -v
 
-# import proof: 93 modules + dynamic 2042 wrappers
+# import proof: 93 modules + dynamic 2067 wrappers
 PYTHONPATH=src python3 tools/verify_import.py
 
 # lint

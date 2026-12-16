@@ -1,6 +1,7 @@
-# Development (Salt 3008+ Resources only)
+# Development
 
-Requires `salt>=3008`. Resources-only.
+Requires Salt 3008+ and Python 3.12+. The rules every change must follow are in
+[AGENTS.md](../AGENTS.md).
 
 ## Layout
 
@@ -13,7 +14,7 @@ src/saltext/opnsense/
   utils/common.py                 — helpers
   utils/controllers.json          — 93 modules + meta core_ref
   utils/models.json               — Model registry 653K
-  modules/opnsense.py             — Exec generic + dynamic 2042 funcs __getattr__
+  modules/opnsense.py             — Exec generic + dynamic 2067 funcs __getattr__
   modules/dns.py                  — Convenience Unbound DNS alias listers & preview
   states/opnsense.py              — Generic item_present/absent/reconfigured/assert_resolves
   states/dns.py                   — Pillar-driven opnsense_dns.managed batch state
@@ -25,7 +26,7 @@ tools/
   generate_spec.py                — core/plugins -> controllers.json
   generate_models.py              — Model XML -> models.json
   generate_all.py                 — pipeline: spec->models->verify->test
-  verify_import.py                — import proof 93 modules, 2042 dynamic
+  verify_import.py                — import proof 93 modules, 2067 dynamic
   check_public_boundary.py        — public boundary guard
 tests/unit/                       — mocked, no live OPNsense
 tests/integration/                — live gated OPNSENSE_LIVE_TEST=1
@@ -59,7 +60,7 @@ ruff check src tests tools
 make lint
 
 # Nox matrix
-nox -e tests
+nox -s tests
 
 # Live smoke read-only
 OPNSENSE_LIVE_TEST=1 PYTHONPATH=src pytest tests/integration -v -k live
@@ -81,28 +82,16 @@ See `tools/README.md`.
 - `lint.yml`: ruff github format + check-json + public-boundary + actionlint, no pylint
 - `check_public_boundary.py` scans repo for private strings (lab nets, monorepo path, legacy proxy id) — must PASS
 
-## Parallel development
+## OPNsense release checklist
 
-Worktrees per feature branch — each branch own checkout + .venv, no file clobber:
+OPNsense ships two major releases a year (`YY.1`, `YY.7`) plus point releases. Regenerate the
+bundled registries from upstream rather than editing them:
 
-```bash
-./tools/scripts/parallel-dev.sh ls
-./tools/scripts/parallel-dev.sh new feat/my-feature main
-```
-
-When task completes, worktree auto-pruned if clean + pushed.
-
-## Sprint / release checklist (was MAINTENANCE.md)
-
-OPNsense ~2/year (25.1, 25.7). Must stay in sync — only `make bump CORE=X.Y` to regenerate from upstream.
-
-1. Bump: `make bump CORE=26.7.10` or `python tools/generate_spec.py --core-ref 26.7.10 --output src/saltext/opnsense/utils/controllers.json`
+1. Bump: `make gen-all CORE_REF=26.7.10` (refreshes `controllers.json` and `models.json`; `make bump` refreshes only `controllers.json`)
 2. Verify: `PYTHONPATH=src python3 tools/verify_import.py -v && PYTHONPATH=src pytest tests/unit -v && ruff check src tests`
 3. Live smoke (lab only): `salt -C 'T@opnsense:fw-01' opnsense.ping && salt -C 'T@opnsense:fw-01' opnsense.doctor`
 4. Commit, PR, merge to `main` (a dev build goes to TestPyPI automatically), then cut a release (see below)
 5. After merge: `salt '*' saltutil.sync_all` + `opnsense.doctor`
-
-Renovate tracks `controllers.json` meta `core_ref` for auto-bump PRs.
 
 `setuptools_scm` version from git tags `vX.Y.Z`, no `+gHASH`. Writes `_version.py` gitignored.
 

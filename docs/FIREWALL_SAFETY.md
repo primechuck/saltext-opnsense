@@ -15,11 +15,10 @@ return ["status" => (new Backend())->configdRun('filter reload')]
 return ["status" => (new Backend())->configdRun('filter reload skip_alias')]
 ```
 
-The docs page still lists the old endpoints at time of writing (stale gen), but
-live `FilterBaseController.php` on master and in `/tmp/opnsense-spec`
-contains only `apply`, not `savepoint`. Current vendored spec in this repo
-`tools/controllers.json` also shows `filterbase: ["apply", "listCategories", ...]`
-— no savepoint.
+The docs page still lists the old endpoints at time of writing, but
+`FilterBaseController.php` on master contains only `apply`, not `savepoint`. The bundled
+registry in this repo (`src/saltext/opnsense/utils/controllers.json`) lists the actions
+`filter` (and the NAT controllers) inherit from it: `apply`, `listCategories`, ... — no savepoint.
 
 **Conclusion:** Do **not** implement automatic savepoint+apply+check in
 `opnsense.reconfigured`. Keep simple explicit batch + apply. Document safety
@@ -83,22 +82,20 @@ component, adds extra config saves).
 
 Keep explicit, no auto-savepoint:
 
-* `item_present/absent` with `reconfigure: firewall/alias/reconfigure` or
-  `firewall/filterbase/apply` for alias vs filter? Check mapping:
-  - Alias controller has its own `reconfigure` (updates tables)
-  - Filter rules: until Jun 2026 you could still call `filter/alias/reconfigure`
-    fallback but correct is `filterbase/apply` or `filter/filter/apply`? In current
-    wrapper generator, `filter` controller's apply is via `filterbase` base.
-  - In generated `opnsense_firewall` state wrapper, default reconfigure was
-    `firewall/alias/reconfigure` for all rule types (bug, but works because
-    apply semantics overlap). Prefer explicit `filterbase/apply` for filters.
+* Aliases have their own apply endpoint, `firewall/alias/reconfigure`. Filter rules are applied
+  with `firewall/filter/apply`. The generic state infers both automatically for the `firewall`
+  module, so you only need `reconfigure:` to override or to turn it off.
 
-* Batch changes then single apply via `onchanges` to avoid multiple reloads:
+* Batch filter-rule changes and apply once with `onchanges`, so a bad rule set is never applied
+  piecemeal:
 
 ```yaml
 allow_lan_to_app:
-  opnsense_firewall.filter_rule_present:
-    - name: allow lan to app
+  opnsense.item_present:
+    - module: firewall
+    - controller: filter
+    - type: rule
+    - match: {description: "Salt: allow lan->app"}
     - data:
         action: pass
         interface: lan
@@ -106,36 +103,44 @@ allow_lan_to_app:
         source_net: lan
         destination_net: "192.0.2.0/24"
         protocol: TCP
-        description: "Salt: allow lan->app (TEST-NET-1 example)"
+        description: "Salt: allow lan->app"
         enabled: "1"
-    # no reconfigure here, batch
+    - reconfigure: False   # applied once below
 
 allow_wg_to_services:
-  opnsense_firewall.filter_rule_present:
+  opnsense.item_present:
+    - module: firewall
+    - controller: filter
+    - type: rule
+    - match: {description: "Salt: wg->services"}
     - data:
         action: pass
         interface: wireguard
         destination_net: "198.51.100.0/24"
-        description: "Salt: wg->services (TEST-NET-2 example)"
+        description: "Salt: wg->services"
         enabled: "1"
+    - reconfigure: False
 
 apply_filter:
-  opnsense_firewall.reconfigured:
-    - name: apply firewall filters
-    - controller: filterbase
+  opnsense.reconfigured:
+    - module: firewall
+    - controller: filter
     - action: apply
     - onchanges:
-      - opnsense_firewall: allow_lan_to_app
-      - opnsense_firewall: allow_wg_to_services
+      - opnsense: allow_lan_to_app
+      - opnsense: allow_wg_to_services
 ```
 
-* For aliases (non-lockout risk), auto-reconfigure per rule is fine:
+* For aliases (no lockout risk), letting each state apply on its own is fine:
 
 ```yaml
-svc_aliases:
-  opnsense_firewall.alias_item_present:
-    - data: {...}
-    - reconfigure: firewall/alias/reconfigure
+svc_alias:
+  opnsense.item_present:
+    - module: firewall
+    - controller: alias
+    - type: item
+    - match: {name: SERVICES}
+    - data: {name: SERVICES, type: network, content: "203.0.113.0/24"}
 ```
 
 ## Safety recommendations without savepoint
@@ -161,14 +166,14 @@ Since rollback timer no longer exists in >=25.7/26.x:
 manual_savepoint:
   opnsense.call:
     - module: firewall
-    - controller: filterbase
+    - controller: filter
     - action: savepoint
     - method: POST
 
 # ... make changes, apply with revision from previous call ...
 
 # cancel:
-# opnsense.call firewall filterbase cancelRollback <revision>
+# opnsense.call firewall filter cancelRollback <revision>
 ```
 
 But don't bake into module — opt-in SLS if operator wants it. The generic
@@ -176,20 +181,17 @@ But don't bake into module — opt-in SLS if operator wants it. The generic
 
 ## Migration
 
-* Renovate bumps `core_ref` in `controllers.json`. When your host upgrades
-  past removal commit, any SLS calling `savepoint` will start failing
-  (404/unknown action). Replace with plain `apply`.
+* When the bundled registry (or your firewall) moves past the removal commit, any SLS
+  calling `savepoint` will start failing (unknown action / 404). Replace it with plain `apply`.
 
 * Docs page `https://docs.opnsense.org/development/api/core/firewall.html`
   still shows old table — expect upstream docs update soon.
 
-* `vendor_charts.py` post-upgrade runs regeneration — no extra work.
-
 ## Decision
 
-* No code change in `opnsense_firewall.reconfigured` state.
+* No savepoint/rollback logic in the `opnsense.reconfigured` state.
 * Provide this doc.
-* Keep `filterbase_apply` wrapper (already generated) as primary apply entry.
+* Apply filter rules with `firewall/filter/apply`, once per batch.
 * If future OPNsense re-introduces guard with different semantics (e.g. pf-safe
   with auto-rollback built into reload), reassess — but explicit remains safer
   for idempotent Salt than hidden timers.
