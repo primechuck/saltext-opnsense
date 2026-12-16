@@ -355,7 +355,7 @@ def test_states_opnsense_full():
     rc = st._infer_reconfigure("unbound", "settings", "host_alias")
     assert rc["module"] == "unbound"
     rc2 = st._infer_reconfigure("firewall", "filter", "rule")
-    assert "filter_base" in rc2["controller"] or rc2["module"] == "firewall"
+    assert rc2["controller"] == "filter" and rc2["action"] == "apply"
     rc3 = st._infer_reconfigure("unknown", "unknown", "item")
     assert rc3 is not None
     assert st._get_reconfigure("unbound", "settings", "host_alias", False) is None

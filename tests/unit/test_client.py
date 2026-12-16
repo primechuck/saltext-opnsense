@@ -352,3 +352,29 @@ def test_request_logging_masks_sensitive_data(mock_req, caplog):
     _, kwargs = mock_req.call_args
     assert "my_top_secret_password" in kwargs["data"]
     assert "super_secret_api_key" in kwargs["data"]
+
+
+@patch("saltext.opnsense.utils.opnsense.requests.Session.request")
+def test_content_type_header_only_sent_with_json_body(mock_req):
+    """GET requests with no body must not send Content-Type: application/json (OPNsense 26.x 400)."""
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"status": "ok"}
+    mock_resp.text = '{"status":"ok"}'
+    mock_req.return_value = mock_resp
+
+    cfg = OPNsenseClientConfig(host="fw-01.example.com", api_key="a", api_secret="b")
+    client = OPNsenseClient(cfg)
+
+    assert "Content-Type" not in client.session.headers
+    assert client.session.headers.get("Accept") == "application/json"
+
+    client.request("GET", "core", "firmware", "status")
+    _, get_kwargs = mock_req.call_args
+    assert "data" not in get_kwargs
+    assert "Content-Type" not in get_kwargs.get("headers", {})
+
+    client.request("POST", "unbound", "settings", "addHostAlias", data={"alias": {"hostname": "a"}})
+    _, post_kwargs = mock_req.call_args
+    assert post_kwargs["headers"]["Content-Type"] == "application/json"
+    assert '"hostname": "a"' in post_kwargs["data"]

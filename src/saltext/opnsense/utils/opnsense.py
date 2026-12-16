@@ -202,9 +202,7 @@ class OPNsenseClient:
                     pass
         self.session = requests.Session()
         self.session.auth = HTTPBasicAuth(config.api_key, config.api_secret)
-        self.session.headers.update(
-            {"Content-Type": "application/json", "Accept": "application/json"}
-        )
+        self.session.headers.update({"Accept": "application/json"})
         self.session.verify = config.verify_ssl
         self._base = config.base_url()
         self._spec = None
@@ -263,6 +261,7 @@ class OPNsenseClient:
             kwargs["params"] = params
         if data is not None:
             kwargs["data"] = json.dumps(data)
+            kwargs["headers"] = {"Content-Type": "application/json"}
         resp = None
         last_exc = None
         for attempt in range(1, _MAX_RETRIES + 1):
