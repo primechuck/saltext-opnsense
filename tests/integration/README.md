@@ -30,7 +30,25 @@ make test-live-only PYTEST_ARGS="-k firewall_alias"
 make opnsense-down
 ```
 
-## 3. Direct Client Smoke Tests (`tests/integration/test_live_opnsense.py`)
+## 3. Running On-Demand on GitHub Actions
+
+Both the offline mock suite (`tests/integration/test_salt_resources_integration.py`) and the live OPNsense QEMU VM suite (`tests/live/`) can be dispatched on demand via `.github/workflows/opnsense-api-test.yml` (or by adding the `run-live-tests` label to a PR):
+
+```bash
+# Run both offline + live OPNsense 26.7 suites on main (defaults: opnsense_version=26.7, test_suite=all)
+gh workflow run opnsense-api-test.yml --ref main
+
+# Fast offline Salt 3008 mock suite only (no QEMU VM)
+gh workflow run opnsense-api-test.yml --ref main -f test_suite=offline
+
+# Live QEMU VM matrix across OPNsense 26.1 and 26.7
+gh workflow run opnsense-api-test.yml --ref main -f opnsense_version=all -f test_suite=live
+
+# Test an unmerged PR branch before merge
+gh workflow run opnsense-api-test.yml --ref <branch> -f opnsense_version=26.7 -f test_suite=all
+```
+
+## 4. Direct Client Smoke Tests (`tests/integration/test_live_opnsense.py`)
 
 Opt-in smoke tests against any reachable OPNsense instance (skipped unless `OPNSENSE_LIVE_TEST=1`):
 
