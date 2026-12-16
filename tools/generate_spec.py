@@ -38,7 +38,9 @@ CONTROLLER_RE = re.compile(
     r"src/opnsense/mvc/app/controllers/OPNsense/([^/]+)/Api/([^/]+)Controller\.php"
 )
 ACTION_RE = re.compile(r"public\s+function\s+(\w+)Action\s*\(")
-EXTENDS_RE = re.compile(r"class\s+\w+\s+extends\s+(\w+)")
+CLASS_RE = re.compile(
+    r"^\s*(?:final\s+)?(abstract\s+)?(?:final\s+)?class\s+(\w+)\s+extends\s+([\w\\]+)", re.MULTILINE
+)
 
 # Actions exposed by the shared service base class
 # (src/opnsense/mvc/app/controllers/OPNsense/Base/ApiMutableServiceControllerBase.php).
@@ -79,8 +81,27 @@ def clone_or_update(repo_url, dest, ref=None):
         subprocess.run(cmd, check=True)
 
 
-def scan_controllers(root: pathlib.Path):
-    modules = {}
+def _parent_key(module: str, parent: str) -> tuple[str, str]:
+    """Return the ``(module, ClassName)`` an ``extends`` clause points at.
+
+    A bare name (``FilterBaseController``) resolves inside the same module's ``Api``
+    namespace; a qualified one (``\\OPNsense\\Proxy\\Api\\ServiceController``) names its
+    module explicitly.
+    """
+    parts = [p for p in parent.split("\\") if p]
+    if len(parts) >= 4 and parts[-2] == "Api":
+        return parts[-3].lower(), parts[-1]
+    return module, parts[-1] if parts else parent
+
+
+def collect_controllers(root: pathlib.Path) -> list[dict]:
+    """Read every ``*/Api/*Controller.php`` under ``root``, one entry per file.
+
+    Each entry records the declared actions and the ``extends`` target; inheritance is
+    resolved later by :func:`resolve_controllers`, which may need classes from another tree
+    (a plugin controller can extend a core one).
+    """
+    entries = []
     for php_file in root.rglob("*Controller.php"):
         if "/Api/" not in str(php_file):
             continue
@@ -90,34 +111,68 @@ def scan_controllers(root: pathlib.Path):
             m = CONTROLLER_RE.search(str(rel))
         if not m:
             continue
-        module = m.group(1).lower()
-        controller = m.group(2).lower()
-
         content = php_file.read_text(errors="ignore")
-        actions = ACTION_RE.findall(content)
+        m_cls = CLASS_RE.search(content)
+        entries.append(
+            {
+                "module": m.group(1).lower(),
+                "controller": m.group(2).lower(),
+                "class": m_cls.group(2) if m_cls else f"{m.group(2)}Controller",
+                "abstract": bool(m_cls and m_cls.group(1)),
+                "parent": m_cls.group(3) if m_cls else None,
+                "actions": ACTION_RE.findall(content),
+            }
+        )
+    return entries
+
+
+def resolve_controllers(entries: list[dict], known: list[dict] | None = None) -> dict:
+    """Group ``entries`` into ``{module: {controller: [actions]}}`` with inheritance applied.
+
+    PHP routes ``/api/<module>/<controller>/<action>`` by normal method resolution, so a
+    controller also answers every action of the classes it extends. ``FilterController``,
+    ``DNatController`` and friends get ``apply`` from ``FilterBaseController``; Kea's
+    ``Leases4Controller`` gets ``search``/``delLease`` from ``LeasesController``. Abstract
+    classes cannot be routed to, so they are left out of the result. ``known`` lists extra
+    entries (for example the core tree when resolving plugins) that parents may come from.
+    """
+    classes = {(e["module"], e["class"]): e for e in [*(known or []), *entries]}
+
+    def inherited(entry: dict) -> tuple[list[str], bool]:
+        actions: list[str] = []
+        seen = set()
+        cur = entry
+        while cur is not None and id(cur) not in seen:
+            seen.add(id(cur))
+            actions.extend(cur["actions"])
+            parent = cur["parent"]
+            if not parent:
+                return actions, False
+            if parent.split("\\")[-1] == SERVICE_BASE_CLASS:
+                return actions, True
+            cur = classes.get(_parent_key(cur["module"], parent))
+        return actions, False
+
+    modules: dict = {}
+    for entry in entries:
+        if entry["abstract"]:
+            continue
+        actions, is_service = inherited(entry)
         if not actions:
             # No explicit actions: a service controller inheriting from
             # ApiMutableServiceControllerBase still exposes the base-class
             # verbs (start/stop/restart/reconfigure/status) at runtime.
-            m_ext = EXTENDS_RE.search(content)
-            if m_ext and m_ext.group(1) == SERVICE_BASE_CLASS:
+            if is_service:
                 actions = list(SERVICE_BASE_ACTIONS)
             else:
                 continue
-
-        modules.setdefault(module, {})
-        modules[module].setdefault(controller, [])
-        existing = set(modules[module][controller])
-        for act in actions:
-            if act not in existing:
-                modules[module][controller].append(act)
-                existing.add(act)
-
-    for mod in modules:
-        for ctrl in modules[mod]:
-            modules[mod][ctrl] = sorted(set(modules[mod][ctrl]))
-
+        ctrls = modules.setdefault(entry["module"], {})
+        ctrls[entry["controller"]] = sorted(set(ctrls.get(entry["controller"], [])) | set(actions))
     return modules
+
+
+def scan_controllers(root: pathlib.Path):
+    return resolve_controllers(collect_controllers(root))
 
 
 def merge_specs(core_mods, plugin_mods):
@@ -174,11 +229,12 @@ def main():
         plugins_root = plugins_dest
 
     print(f"Scanning core: {core_root}")
-    core_mods = scan_controllers(core_root)
+    core_entries = collect_controllers(core_root)
+    core_mods = resolve_controllers(core_entries)
     print(f"  Found {len(core_mods)} modules")
 
     print(f"Scanning plugins: {plugins_root}")
-    plugin_mods = scan_controllers(plugins_root)
+    plugin_mods = resolve_controllers(collect_controllers(plugins_root), known=core_entries)
     print(f"  Found {len(plugin_mods)} modules")
 
     merged = merge_specs(core_mods, plugin_mods)
