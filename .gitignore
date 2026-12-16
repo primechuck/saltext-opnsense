@@ -71,6 +71,8 @@ dmypy.json
 # CI generated artifacts
 artifacts/
 .worktrees/
+opnsense-ci-*/
+.DS_Store
 
 # Debug API dumps — do not commit (hand-written docs/API.md is SOT)
 docs/API_REFERENCE.md
