@@ -62,8 +62,8 @@ _RECONFIGURE_OVERRIDES = {
     ("acmeclient", "validations"): "acmeclient/service/reconfigure",
     ("acmeclient", "certificates"): "acmeclient/service/reconfigure",
     ("firewall", "alias"): "firewall/alias/reconfigure",
-    ("firewall", "filter"): "firewall/filter_base/apply",
-    ("firewall", "filter", "rule"): "firewall/filter_base/apply",
+    ("firewall", "filter"): "firewall/filter/apply",
+    ("firewall", "filter", "rule"): "firewall/filter/apply",
 }
 
 _RESOLVE_MAP = {

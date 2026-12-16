@@ -54,7 +54,7 @@ def test_infer_reconfigure_firewall_filter():
     mod = _get_state_mod()
     rc = mod._infer_reconfigure("firewall", "filter", "rule")
     assert rc["module"] == "firewall"
-    assert "filter_base" in rc["controller"]
+    assert rc["controller"] == "filter"
     assert rc["action"] == "apply"
 
 
