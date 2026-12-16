@@ -12,9 +12,37 @@ for handler in logging.root.handlers[:]:
     except Exception:
         pass
 
+
+def _shutdown_salt_temp_logging() -> None:
+    """Detach Salt's DeferredStreamHandler so atexit never flushes into a closed pytest stream."""
+    try:
+        import salt._logging.impl as salt_log_impl
+
+        handler = salt_log_impl.get_temp_handler()
+        if handler is not None:
+            msgs = getattr(handler, "_DeferredStreamHandler__messages", None)
+            if msgs is not None:
+                msgs.clear()
+        salt_log_impl.shutdown_temp_handler()
+    except Exception:
+        pass
+    for handler in logging.root.handlers[:]:
+        if type(handler).__name__ == "DeferredStreamHandler":
+            msgs = getattr(handler, "_DeferredStreamHandler__messages", None)
+            if msgs is not None:
+                msgs.clear()
+            logging.root.removeHandler(handler)
+            try:
+                handler.close()
+            except Exception:
+                pass
+
+
 # Mock salt modules if not installed — allows unit tests to run without salt package
 try:
     import salt  # noqa
+
+    _shutdown_salt_temp_logging()
 except ImportError:
     salt_mock = types.ModuleType("salt")
     sys.modules["salt"] = salt_mock
@@ -54,6 +82,7 @@ def opnsense_opts():
 def salt_factories_config():  # pragma: no cover
     return {
         "code_dir": str(PACKAGE_ROOT),
+        "python_executable": sys.executable,
         "inject_sitecustomize": "COVERAGE_PROCESS_START" in os.environ,
         "start_timeout": 120 if os.environ.get("CI") else 60,
     }
@@ -107,9 +136,13 @@ def pytest_configure(config):
     )
 
 
+def pytest_sessionfinish(session, exitstatus):
+    _shutdown_salt_temp_logging()
+
+
 def pytest_collection_modifyitems(items):
     for item in items:
-        if "integration" in item.path.parts:
+        if "integration" in item.path.parts or "live" in item.path.parts:
             item.add_marker(pytest.mark.allow_network)
 
 

@@ -144,10 +144,18 @@ def doctor(**kwargs):
         res["status"] = "OK"
         res["firmware_status"] = client_res
         return res
-    except Exception as exc:
-        res["status"] = "ERROR"
-        res["error"] = str(exc)
-        return res
+    except Exception as status_exc:
+        try:
+            info_res = __resource_funcs__["opnsense.call"](
+                "core", "firmware", "info", None, None, "GET"
+            )  # type: ignore[name-defined]
+            res["status"] = "OK"
+            res["firmware_info"] = info_res
+            return res
+        except Exception:
+            res["status"] = "ERROR"
+            res["error"] = str(status_exc)
+            return res
 
 
 def _make_resource_dynamic_wrapper(mod_name, ctrl_name, action, func_name):

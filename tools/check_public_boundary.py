@@ -58,7 +58,7 @@ COMPILED = [(_pat(p), msg, p) for p, msg in FORBIDDEN_RAW]
 
 def should_skip(parts):
     for p in parts:
-        if p in EXCLUDE_DIR_NAMES or p.endswith(".egg-info"):
+        if p in EXCLUDE_DIR_NAMES or p.endswith(".egg-info") or p.startswith("opnsense-ci-"):
             return True
     return False
 
