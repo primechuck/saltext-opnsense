@@ -1,7 +1,7 @@
 # Development
 
 Requires Salt 3008+ and Python 3.12+. The rules every change must follow are in
-[AGENTS.md](../AGENTS.md).
+[AGENTS.md](https://github.com/primechuck/saltext-opnsense/blob/main/AGENTS.md).
 
 ## Layout
 
