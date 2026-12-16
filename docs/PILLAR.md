@@ -1,8 +1,8 @@
-# Pillar Reference (Salt 3008+ Resources)
+# Pillar Reference
 
-Requires salt>=3008. No proxy.
-
-All pillar keys under opnsense: optional CMDB. Connection under resources:opnsense:hosts fleet or opnsense:{host} direct. Uses RFC5737 TEST-NET + example.com.
+Connection settings live under `resources:opnsense:hosts` (recommended) or, for quick single-host
+testing, under `opnsense:`. Other keys under `opnsense:` are optional inputs for convenience states.
+Examples use `example.com` and RFC 5737 TEST-NET addresses.
 
 ## Resources connection fleet required
 
@@ -20,7 +20,8 @@ resources:
         timeout: 30
 ```
 
-Only supported format. Requires salt>=3008. No flat /etc/salt/proxy, no proxy dict, no proxytype. See RESOURCES.md.
+Supported keys per host: `host`, `api_key`, `api_secret`, `proto` (default `https`), `verify_ssl`
+(default `true`), `timeout` (default `30`). See [RESOURCES.md](RESOURCES.md).
 
 Vault:
 
@@ -43,7 +44,8 @@ opnsense:
   api_secret: REPLACE_ME
 ```
 
-Resolution: Resources wins, else direct opnsense:{host}, else pillar itself as host config.
+Resolution order: the first host under `resources:opnsense:hosts`, then `opnsense:` in pillar, then
+`opnsense:` in the minion config.
 
 ## DNS convenience pillar-driven zero Jinja
 
@@ -58,6 +60,6 @@ opnsense:
 
 Used by opnsense_dns.managed.
 
-## Firewall, Kea, BIND, ACME examples see QUICKSTART and full_example.sls
+## Firewall, Kea, BIND, ACME
 
-No proxy-era pillar proxy or flat file — removed 1.0.0. Requires salt>=3008.
+See [STATES.md](STATES.md) and the examples under `docs/tutorials/`.

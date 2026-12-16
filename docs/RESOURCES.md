@@ -1,8 +1,7 @@
-# Salt Resources for saltext-opnsense (3008+ only)
+# Salt Resources for saltext-opnsense
 
-Requires salt>=3008. PyPI install `salt-pip install saltext-opnsense` is canonical public path (see INSTALL.md). No proxy minion.
-
-> **BREAKING 1.0.0:** Proxy minion removed. Resources are the supported mode. Reason for `salt>=3008` requirement.
+Install with `salt-pip install saltext-opnsense` (see [INSTALL.md](INSTALL.md)). Salt Resources
+are new in Salt 3008, which is why that is the minimum version.
 
 ## Why Resources?
 
@@ -96,7 +95,7 @@ salt -C 'T@opnsense' state.sls fw.base
 Inspection:
 
 ```bash
-salt -G 'opnsense_version:25.7.*' test.ping
+salt -G 'opnsense_version:26.7.*' test.ping
 salt -C 'G@opnsense_host:fw-*.example.com and T@opnsense' state.apply
 ```
 
@@ -191,12 +190,6 @@ No new master config needed. `resource_pillar_key` defaults `resources`. For doz
 - `salt-call -r --tgt '*' test.ping` – managing minion + resources
 - `salt-run resource.list_grains / show_grains` – inspect registry
 - `salt-run resource.refresh minion=<id>` – force re-register
-
-## Packaging & Pythonic Notes
-
-- Extension ships pure API via `controllers.json` + dynamic `__getattr__` wrappers (1736 funcs) + convenience listers. No proxy.
-- `py.typed` marker present PEP 561, `setuptools_scm` no-local-version, `optional-dependencies:dev` + `dependency-groups`, `MANIFEST.in` includes `py.typed`, `tool.ruff.builtins` includes `__resource__,__resource_funcs__`.
-- Client `OPNsenseClient` has `close()` + context manager, `Final`/`frozenset` constants, substring sensitive masking, specific exception handling.
 
 ## Troubleshooting
 

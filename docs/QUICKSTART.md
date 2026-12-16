@@ -1,8 +1,7 @@
-# QUICKSTART — 15 min novice path (Salt 3008+ Resources)
+# Quickstart
 
-Requires salt>=3008. No proxy minion. For full fleet tutorial see `docs/RESOURCES.md`.
-
-> Breaking 1.0.0: Proxy removed. Use Resources T@opnsense. See docs/RESOURCES.md.
+A first install and DNS state, end to end, in about 15 minutes. For managing many firewalls see
+[RESOURCES.md](RESOURCES.md).
 
 ## Prerequisites
 
@@ -22,7 +21,6 @@ Verify:
 
 ```bash
 salt -C 'T@opnsense:fw-01' opnsense.list_api_modules | head
-# 93 modules, 2042 endpoints
 salt -C 'T@opnsense:fw-01' opnsense.list_api_controllers unbound
 salt -C 'T@opnsense:fw-01' opnsense.list_api_actions unbound settings
 salt -C 'T@opnsense:fw-01' opnsense.doctor
@@ -155,7 +153,7 @@ salt-call --local -r --tgt 'T@opnsense' --tgt-type compound state.apply opnsense
 
 ## 5. Friendly CLI listers & dynamic API wrappers
 
-Raw `opnsense.search` returns `{"rows": [...]}`. `opnsense_dns` provides human maps and `opnsense.*` exposes all 2,038 endpoints dynamically:
+Raw `opnsense.search` returns `{"rows": [...]}`. `opnsense_dns` provides human maps and `opnsense.*` exposes every endpoint dynamically:
 
 ```bash
 salt -C 'T@opnsense:fw-01' opnsense_dns.list_aliases
@@ -175,7 +173,7 @@ See `docs/STATES.md` for batch `opnsense_dns.managed` and `docs/API.md` for live
 - `missing config host` → check `resources:opnsense:hosts:fw-01:host` exists, `unmask=True`, not flat file
 - `parent resolve failed` → `salt -C 'T@opnsense:fw-01' opnsense.search unbound settings host_override search_phrase=cluster`
 - `Invalid JSON syntax` → OPNsense expects POST, client defaults POST, pass `{}` not empty
-- `404 Endpoint not found` → renamed action, regen `make bump CORE=26.7.10`
+- `404 Endpoint not found` → renamed action, upgrade the extension, or regenerate with `make gen-all CORE_REF=<your OPNsense version>`
 - `RemoteDisconnected` → Kea restart slow, retry 3x backoff, batch + `onchanges`
 - `validations` failed → `OPNsenseValidationError.validations` in comment, fix data
 - Flap bool `1` vs True / CSV `lan,wan` vs list → fixed by `utils/diff.py` normalization

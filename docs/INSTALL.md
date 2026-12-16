@@ -1,6 +1,6 @@
-# Installation (Salt 3008+ only)
+# Installation
 
-Requires salt>=3008. No proxy minion, no pre-3008.
+Requires Salt 3008 or newer and Python 3.12+.
 
 ## Option A: Pip (production, canonical public path)
 
@@ -31,11 +31,8 @@ If missing config host: check `resources:opnsense:hosts:fw-01:host` exists (Reso
 OPNsense ships ~2 releases/year. To bump:
 
 ```bash
-make bump CORE=26.1
-# regenerates controllers.json + models.json + verifies import
-# then:
-make test
-git commit -m "bump 26.1" src/saltext/opnsense/utils/controllers.json
+make gen-all CORE_REF=26.7.10
+# regenerates controllers.json + models.json, then verifies and tests
 ```
 
-See docs/MAINTENANCE.md.
+See the release checklist in [DEVELOPMENT.md](DEVELOPMENT.md).

@@ -1,8 +1,8 @@
 Welcome to saltext-opnsense's documentation!
 ============================================
 
-OPNsense 26.7.10 — 93 modules, 2042 endpoints via REST API.
-Salt 3008+ Resources fleet-ready — one managing minion manages dozens FWs.
+Manage OPNsense firewalls with Salt through the OPNsense REST API.
+One managing minion can manage many firewalls using Salt Resources (Salt 3008+).
 
 .. toctree::
    :maxdepth: 2

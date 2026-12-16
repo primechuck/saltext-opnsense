@@ -1,94 +1,92 @@
 # saltext-opnsense
 
-SaltStack extension for managing OPNsense firewalls via the REST API – **3008+ Salt Resources** fleet-ready.
+Manage [OPNsense](https://opnsense.org/) firewalls with [Salt](https://saltproject.io/).
 
-Manage OPNsense services (Unbound DNS, Kea DHCP, BIND, ACME certs, firewall aliases) declaratively with Salt states or programmatically via execution modules. API bindings generated from upstream OPNsense schemas (93 modules, 2,038 endpoints). Resource-based targeting replaces legacy proxy minion.
+This extension talks to the OPNsense REST API, so nothing needs to be installed on the
+firewall itself. One Salt minion can manage many firewalls, and states are idempotent: a second
+`state.apply` with no config changes reports zero changes.
 
-> **Breaking 1.0.0**: Proxy minion removed. Requires `salt>=3008`. Use Resources `T@opnsense`. See `docs/RESOURCES.md`.
-> **Target Release**: Built for **OPNsense 26.7.10** (93 modules, 2,042 API endpoints).
-> **Core Design Goal**: Maintainer laziness. Never hand-code API wrappers. `make bump CORE=26.7.10` regenerates all.
+You can use it to:
 
-## Features
+- Keep DNS (Unbound host overrides and aliases), DHCP (Kea), BIND zones, ACME certificates and
+  firewall aliases in version-controlled Salt states.
+- Call any OPNsense API endpoint from the Salt CLI, without waiting for someone to write a
+  wrapper for it.
+- Target firewalls like any other Salt resource: `salt -C 'T@opnsense' ...`.
 
-- **Execution Modules**: 93 modules / 2042 endpoints, `opnsense.search/call/get/add/set/delete`, human-friendly listers (`list_aliases`, `resolve_alias`), dynamic wrappers via `__getattr__`.
-- **State Modules**: Generic `item_present/absent` for all modules + convenience `alias_present`, `record_present`, `aliases_managed`, `dns.managed` – idempotent second-run 0 changes via diff engine (bool `1`↔True, UUID↔FQDN, CSV↔list).
-- **Idempotency Diff Engine** (`utils/diff.py`): Normalizes flapping API quirks, uses `Final/frozenset`, split helpers.
-- **Salt Resources (3008+)**: Fleet support – one managing minion manages dozens FWs. 2 SRN composition `opnsense:fw-01` (API) + optional `ssh:fw-01` (built-in `ssh` resource with thin requiring `python311` on OPNsense). Target `T@opnsense`, `G@opnsense_version`, `T@opnsense:fw-01 or T@ssh:fw-01`.
-- **Diagnostics (`opnsense.doctor`)**: Connectivity, spec version, firmware status. Client has `close()` + context manager, `Final` constants, substring sensitive masking.
-- **Packaging**: PEP 420 implicit namespace, PEP 561 `py.typed` marker, `setuptools_scm` no-local-version, `optional-dependencies:dev` + `dependency-groups`, `MANIFEST.in` includes `py.typed`, Ruff builtins include `__resource__`.
-- **Documentation**: `docs/RESOURCES.md` (fleet tutorial), `QUICKSTART.md`, `ARCHITECTURE.md`, `MAINTENANCE.md`.
+Requires Salt 3008 or newer[^salt] and Python 3.12+. The bundled API definitions track
+OPNsense 26.7.
 
-## Quick Start – Resources (Recommended)
+## Install
 
-See **[docs/RESOURCES.md](docs/RESOURCES.md)** for 10-min masterless walk-through and 2 SRN composition.
-
-### 1. Installation
+On the minion that will manage your firewalls (and on the master, if you use one):
 
 ```bash
 salt-pip install saltext-opnsense
 salt '*' saltutil.sync_all
 ```
 
+## Connect a firewall
 
-### 2. Configuration – Fleet via Pillar
+1. In OPNsense, create an API key: **System → Access → Users**, edit a user, and add a key under
+   **API keys**. You get a key and a secret.
+2. Add the firewall to pillar under `resources:opnsense:hosts`. The key under `hosts` (`fw-01`
+   below) is the name you'll target it by.
 
-`/srv/pillar/resources.sls`:
+   ```yaml
+   # /srv/pillar/resources.sls
+   resources:
+     opnsense:
+       hosts:
+         fw-01:
+           host: fw-01.example.com
+           api_key: YOUR_KEY
+           api_secret: YOUR_SECRET
+           verify_ssl: true
+   ```
 
-```yaml
-resources:
-  opnsense:
-    hosts:
-      fw-01:
-        host: fw-01.example.com
-        api_key: "your_api_key"
-        api_secret: "your_api_secret"
-        verify_ssl: true
-      fw-02:
-        host: fw-02.example.com
-        api_key: "..."
-        api_secret: "..."
-```
+3. Assign that pillar to the managing minion in `top.sls`, then refresh and check the connection:
 
-Optional SSH side (2 SRN):
+   ```bash
+   salt '*' saltutil.refresh_pillar
+   salt -C 'T@opnsense' test.ping
+   salt -C 'T@opnsense:fw-01' opnsense.doctor
+   ```
 
-```yaml
-resources:
-  ssh:
-    hosts:
-      fw-01:
-        host: fw-01.example.com
-        user: root
-        priv: /etc/salt/keys/fw-01
-        thin_dir: /tmp/.salt-thin
-```
+`opnsense.doctor` reports `status: OK` along with the firewall's firmware status. If it reports
+an error, see [Troubleshooting](docs/QUICKSTART.md#6-troubleshooting).
 
-### 3. Diagnostics & Targeting
+Add more firewalls by adding more entries under `hosts`. For Vault-backed secrets, masterless
+setups and pairing each firewall with an SSH resource, see [docs/RESOURCES.md](docs/RESOURCES.md).
 
-```bash
-salt-call --local saltutil.refresh_pillar
-salt-call -r --tgt 'T@opnsense' --tgt-type compound test.ping
-salt -C 'T@opnsense' opnsense.search unbound settings host_alias
-salt -C 'T@opnsense:fw-01 or T@ssh:fw-01' state.apply fw.base
-salt-run resource.list_grains
-```
-
-## Usage – Execution & States
+## Try it from the CLI
 
 ```bash
-# API search
-salt -C 'T@opnsense' opnsense.search firewall alias item
+# List firewall aliases
+salt -C 'T@opnsense:fw-01' opnsense.search firewall alias item
 
-# Dynamic wrapper (generated)
-salt -C 'T@opnsense:fw-01' opnsense_unbound_settings_search_host_alias search_phrase=www
+# List Unbound DNS aliases as fqdn -> parent
+salt -C 'T@opnsense:fw-01' opnsense_dns.list_aliases_simple
 
-# SSH side (if configured)
-salt -C 'T@ssh' cmd.run 'opnsense-version'
+# Discover what the API offers
+salt -C 'T@opnsense:fw-01' opnsense.list_api_modules
+salt -C 'T@opnsense:fw-01' opnsense.list_api_actions unbound settings
+
+# Call any endpoint directly
+salt -C 'T@opnsense:fw-01' opnsense.call kea dhcpv4 searchSubnet
 ```
 
-States:
+Every endpoint is also available as its own function, named `opnsense.<module>_<controller>_<action>`,
+for example `opnsense.unbound_settings_search_host_alias`.
+
+## Write states
+
+`opnsense.item_present` and `opnsense.item_absent` work for any OPNsense object. You say what
+the object should look like and how to find it; the state works out whether to add, update or
+leave it alone, then applies the change on the firewall.
 
 ```yaml
-# Generic – any of 75 modules
+# A firewall alias
 testnet_alias:
   opnsense.item_present:
     - module: firewall
@@ -97,47 +95,68 @@ testnet_alias:
     - match: {name: TESTNET}
     - data: {name: TESTNET, type: network, content: "192.0.2.0/24"}
 
-# Convenience – human FQDN auto-resolved to UUID
-www:
-  opnsense_unbound.alias_present:
-    - parent: cluster.example.com
-    - domain: example.com
+# A BIND record. The zone is given by name; the state looks up its ID for you.
+www_record:
+  opnsense.item_present:
+    - module: bind
+    - controller: record
+    - type: record
+    - match: {domain: example.com, name: www, type: A}
+    - data: {domain: example.com, name: www, type: A, value: 192.0.2.10, enabled: "1"}
+```
 
-# Pillar-driven zero Jinja – one reconfigure
+For Unbound DNS aliases there is a shorter batch state that reads its list from pillar and
+reloads Unbound once at the end:
+
+```yaml
 dns:
   opnsense_dns.managed:
-    - name: dns
     - parent: cluster.example.com
+    - aliases:
+        example.com: [www, git, auth]
+    - purge:
+        example.com: [old-www]
 ```
 
-For 2 SRN mixed example see `docs/RESOURCES.md`.
-
-## Maintenance & Upgrades
-
-API spec bindings generated from upstream `opnsense/core` + `plugins`:
+Always try a change with `test=True` first:
 
 ```bash
-make bump CORE=26.1
-# regenerates controllers.json/models.json, verifies, runs tests
+salt -C 'T@opnsense:fw-01' state.apply opnsense.dns test=True
 ```
 
-See `docs/MAINTENANCE.md`.
+More examples (Kea reservations, ACME certificates, batch states) are in
+[docs/STATES.md](docs/STATES.md) and [docs/tutorials/states/](docs/tutorials/states/).
+Before managing firewall filter rules, read [docs/FIREWALL_SAFETY.md](docs/FIREWALL_SAFETY.md).
 
-## Testing
+## Documentation
 
-```bash
-PYTHONPATH=src pytest tests/unit -v
-PYTHONPATH=src python3 tools/verify_import.py
-```
+| Guide | What's in it |
+|---|---|
+| [Quickstart](docs/QUICKSTART.md) | A first install and DNS state, end to end, with troubleshooting |
+| [Install](docs/INSTALL.md) | Install options and how to verify |
+| [Resources](docs/RESOURCES.md) | Managing many firewalls, targeting, masterless, SSH pairing |
+| [Pillar](docs/PILLAR.md) | Every supported pillar key, including Vault secrets |
+| [States](docs/STATES.md) | State reference and examples by service |
+| [API](docs/API.md) | Calling endpoints directly and discovering what exists |
+| [Firewall safety](docs/FIREWALL_SAFETY.md) | Changing filter rules without locking yourself out |
+| [Architecture](docs/ARCHITECTURE.md) | How the extension is built |
+| [Development](docs/DEVELOPMENT.md) | Tests, code generation, releases |
 
-Unit tests cover client retry/masking, diff engine bool/UUID/CSV, resource discovery/init/grains/ping/close, auto-resolve host/subnet/account.
+## Contributing
 
-## Packaging Polish – Pythonic & Salty
+Bug reports and pull requests are welcome. [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers
+setting up a dev environment, running the tests and regenerating the API definitions when
+OPNsense ships a new release. The rules every change must follow, for people and coding agents
+alike, are in [AGENTS.md](AGENTS.md).
 
-- `src/saltext/opnsense/py.typed` PEP 561, `.gitignore` untracks `_version.py`, `optional-dependencies:dev` + `dependency-groups`, `readme`/`license` as file objects, `Changelog` URL, `tool.ruff.builtins` includes `__resource__`, `nox` python 3.12-3.14.
-- Client `close()` + `__enter__/__exit__`, `Final/frozenset` constants, typing `TypedDict`, specific exceptions, `encoding=utf-8`, no `Path.cwd()` fallback, no `globals()` mutation in connection module, `lru_cache` for spec, thread-safe `_DYNAMIC_MAP_CACHE` via `__context__` + `Lock`.
-- States `__virtual__` returns `True`, `__context__` caching not globals, no import-time wrapper injection, `normalize_enabled` unified, `bind.domain_absent` bug fixed (preserves actual type), `strip_salt_internal_kwargs` everywhere, reconfigure verification unified.
+User-facing changes need a changelog fragment in `changelog/`; see
+[changelog/README.md](changelog/README.md). Release history is in [CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
 MIT
+
+[^salt]: Salt 3008 introduced Salt Resources, which this extension is built on. Releases from
+    1.0.0 on do not support older Salt versions or the proxy minion that earlier releases used. If
+    you are upgrading from a proxy minion setup, move your connection settings to
+    `resources:opnsense:hosts` as shown above.

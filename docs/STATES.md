@@ -1,6 +1,6 @@
 # States Reference
 
-## Generic (works for all 93 modules)
+## Generic (works for every API module)
 
 ```yaml
 rfc1918_alias:
@@ -202,15 +202,15 @@ deploy_key:
 
 ## Batch vs Single
 
-- Single `alias_present` → `add` + `reconfigure` per item (N reloads)
-- Batch `aliases_managed` / `dns.managed` → one search, in-memory diff, one reconfigure (1 reload). Use for 10+ aliases.
-- Firewall filter: use `onchanges` + single `filterbase/apply` to avoid lockout, see `FIREWALL_SAFETY.md`
+- Single `opnsense.item_present` → `add` + `reconfigure` per item (N reloads)
+- Batch `opnsense.items_present` / `opnsense_dns.managed` → one search, in-memory diff, one reconfigure (1 reload). Use for 10+ aliases.
+- Firewall filter: use `onchanges` + single `firewall/filter/apply` to avoid lockout, see `FIREWALL_SAFETY.md`
 
 ## Idempotency — diff engine
 
 - Second run 0 changes if `diff_models` normalized equality
 - `managed_preview` shows desired vs live without changes: `salt -C 'T@opnsense:fw-01' opnsense_dns.managed_preview`
-- `list_aliases_pretty --out=table` human readable
+- `opnsense_dns.list_aliases --out=table` human readable
 
 OPNsense quirks fixed by `utils/diff.py`:
 
@@ -225,8 +225,9 @@ Uses `models.json` relation_targets: e.g. `host` → `OPNsense.unbound.host` dis
 
 See `docs/QUICKSTART.md` for fleet targeting `T@opnsense:fw-01` and `docs/API.md` for live discovery.
 
-## Free modules — all 76
+## Every other module
 
-Codegen free: wrappers for every OPNsense API module via dynamic `__getattr__` 2042 funcs. Generic `opnsense.item_present` covers any module. See `examples` and `docs/tutorials`.
+Every OPNsense API action is also exposed as a dynamic `opnsense.<module>_<controller>_<action>`
+function, and generic `opnsense.item_present` covers any module. See `docs/tutorials/`.
 
 Targeting always via `T@opnsense:fw-01` (Resources). Pillar path `resources:opnsense:hosts:fw-01:{host,api_key}` or `pillars/hosts/<minion>.sls` example (replace `<minion>` with your managing minion ID).
