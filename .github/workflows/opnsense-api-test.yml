@@ -9,6 +9,12 @@ on:
         default: "26.7"
         type: choice
         options: ["26.7", "26.1", "all"]
+      test_suite:
+        description: "Integration test suite to run"
+        required: true
+        default: "all"
+        type: choice
+        options: ["all", "live", "offline"]
   pull_request:
     types: [labeled, synchronize, reopened]
 
@@ -20,11 +26,41 @@ permissions:
   contents: read
 
 jobs:
-  api-test:
-    # Run on manual dispatch, or only on PRs tagged with "run-live-tests"
+  salt-offline-integration:
+    name: Salt 3008 Offline Integration (Mock)
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      contains(github.event.pull_request.labels.*.name, 'run-live-tests')
+      (github.event_name == 'workflow_dispatch' && inputs.test_suite != 'live') ||
+      (github.event_name == 'pull_request' &&
+       contains(github.event.pull_request.labels.*.name, 'run-live-tests'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install Salt 3008 and integration test dependencies
+        run: |
+          set -euo pipefail
+          pip install "salt>=3008" requests pyyaml pytest pytest-salt-factories
+          pip install -e . --no-deps
+
+      - name: Run offline Salt 3008 master/minion integration tests
+        run: PYTHONPATH=src pytest tests/integration/test_salt_resources_integration.py -v
+
+  api-test:
+    name: OPNsense Live Salt Integration (${{ matrix.opnsense_version }})
+    # Run on manual dispatch (unless offline-only), or on PRs tagged with "run-live-tests"
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.test_suite != 'offline') ||
+      (github.event_name == 'pull_request' &&
+       contains(github.event.pull_request.labels.*.name, 'run-live-tests'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -58,7 +94,7 @@ jobs:
           API_KEY="$(openssl rand -hex 16)"
           API_SECRET="$(openssl rand -hex 24)"
           API_SECRET_HASH="$(
-            python3 - "$API_SECRET" <<'PY'
+            /usr/bin/python3 - "$API_SECRET" <<'PY'
           import bcrypt
           import sys
 
@@ -74,6 +110,19 @@ jobs:
             echo "API_SECRET_HASH=${API_SECRET_HASH}"
           } >> "$GITHUB_ENV"
 
+      - name: Setup Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install Salt 3008 and live test dependencies
+        run: |
+          set -euo pipefail
+          pip install "salt>=3008" requests pyyaml pytest pytest-salt-factories
+          pip install -e . --no-deps
+
       - name: Cache OPNsense base image and UFS2Tool
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -87,11 +136,26 @@ jobs:
           chmod +x ./scripts/ci/build-opnsense-ci.sh
           ./scripts/ci/build-opnsense-ci.sh "${{ matrix.opnsense_version }}"
 
-      - name: Run API test suite
+      - name: Run OPNsense API smoke check
         run: |
-          # Replace with your test command pointing at https://127.0.0.1:${API_PORT}
           curl -4skS --fail-with-body -u "${API_KEY}:${API_SECRET}" \
             "https://127.0.0.1:${API_PORT}/api/core/firmware/status"
+
+      - name: Run Salt 3008 live integration tests
+        env:
+          OPNSENSE_LIVE_TEST: "1"
+          API_HOST: "127.0.0.1"
+          API_PROTO: "https"
+          OPNSENSE_RESOURCE_ID: "opnsense-ci"
+          PYTHONPATH: "src"
+        run: pytest tests/live/ -v
+
+      - name: Stop OPNsense QEMU VM
+        if: always()
+        env:
+          OPNSENSE_VERSION: ${{ matrix.opnsense_version }}
+        run: |
+          pkill -f "qemu-system-x86_64.*opnsense-${OPNSENSE_VERSION}-seeded.img" || true
 
       - name: Upload console log on failure
         if: failure()
